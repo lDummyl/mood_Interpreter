@@ -33,13 +33,30 @@ public class Interpreter {
         this.random = new Random(seed);
     }
 
-    public void train(Path dataPath) throws IOException {
+    public void loadData(Path dataPath) throws IOException {
         List<TrainingSample> samples = loadSamples(dataPath);
         buildVectorizer(samples);
         buildLabels(samples);
+    }
+
+    public void trainNetwork() throws IOException {
+        if (vectorizer == null || labelToIndex == null) {
+            throw new IllegalStateException("Сначала загрузите данные через loadData()");
+        }
         createNetwork();
-        runTraining(samples);
+        runTraining(loadSamples(Path.of("mood_train.csv")));
         this.model = new ModelBundle(vectorizer, network, labelToIndex, indexToLabel);
+    }
+
+    public void loadWeights(Path weightsPath) throws IOException {
+        this.network = NeuralNetwork.load(weightsPath);
+        this.model = new ModelBundle(vectorizer, network, labelToIndex, indexToLabel);
+        System.out.println("Веса загружены из " + weightsPath);
+    }
+
+    public void saveWeights(Path weightsPath) throws IOException {
+        network.save(weightsPath);
+        System.out.println("Веса сохранены в " + weightsPath);
     }
 
     private List<TrainingSample> loadSamples(Path dataPath) throws IOException {

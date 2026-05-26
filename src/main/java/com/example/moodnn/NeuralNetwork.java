@@ -3,6 +3,9 @@ package com.example.moodnn;
 import java.util.Arrays;
 import java.util.Random;
 import java.util.stream.IntStream;
+import java.io.*;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 public class NeuralNetwork {
     private final double[][] wInputToH1;
@@ -137,25 +140,33 @@ public class NeuralNetwork {
 
     private double[] add(double[] a, double[] b) {
         double[] out = new double[a.length];
-        for (int i = 0; i < a.length; i++) out[i] = a[i] + b[i];
+        for (int i = 0; i < a.length; i++) {
+            out[i] = a[i] + b[i];
+        }
         return out;
     }
 
     private double[] relu(double[] x) {
         double[] out = new double[x.length];
-        for (int i = 0; i < x.length; i++) out[i] = Math.max(0.0, x[i]);
+        for (int i = 0; i < x.length; i++) {
+            out[i] = Math.max(0.0, x[i]);
+        }
         return out;
     }
 
     private double[] reluDerivative(double[] x) {
         double[] out = new double[x.length];
-        for (int i = 0; i < x.length; i++) out[i] = x[i] > 0.0 ? 1.0 : 0.0;
+        for (int i = 0; i < x.length; i++) {
+            out[i] = x[i] > 0.0 ? 1.0 : 0.0;
+        }
         return out;
     }
 
     private double[] hadamard(double[] a, double[] b) {
         double[] out = new double[a.length];
-        for (int i = 0; i < a.length; i++) out[i] = a[i] * b[i];
+        for (int i = 0; i < a.length; i++) {
+            out[i] = a[i] * b[i];
+        }
         return out;
     }
 
@@ -174,6 +185,77 @@ public class NeuralNetwork {
         }
 
         return exp;
+    }
+
+    public void save(Path file) throws IOException {
+        try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(file)))) {
+            out.writeInt(wInputToH1.length);
+            out.writeInt(wInputToH1[0].length);
+            out.writeInt(wH1ToH2.length);
+            out.writeInt(wH1ToH2[0].length);
+            out.writeInt(wH2ToOutput.length);
+            out.writeInt(wH2ToOutput[0].length);
+
+            writeMatrix(out, wInputToH1);
+            writeVector(out, biasH1);
+            writeMatrix(out, wH1ToH2);
+            writeVector(out, biasH2);
+            writeMatrix(out, wH2ToOutput);
+            writeVector(out, biasOutput);
+        }
+    }
+
+    public static NeuralNetwork load(Path file) throws IOException {
+        try (DataInputStream in = new DataInputStream(new BufferedInputStream(Files.newInputStream(file)))) {
+            int h1 = in.readInt();
+            int inSize = in.readInt();
+            int h2 = in.readInt();
+            int h1Size = in.readInt();
+            int outSize = in.readInt();
+            int h2Size = in.readInt();
+
+            double[][] w1 = readMatrix(in, h1, inSize);
+            double[] b1 = readVector(in, h1);
+            double[][] w2 = readMatrix(in, h2, h1Size);
+            double[] b2 = readVector(in, h2);
+            double[][] w3 = readMatrix(in, outSize, h2Size);
+            double[] b3 = readVector(in, outSize);
+
+            return new NeuralNetwork(w1, b1, w2, b2, w3, b3);
+        }
+    }
+
+    private NeuralNetwork(double[][] w1, double[] b1, double[][] w2, double[] b2, double[][] w3, double[] b3) {
+        this.wInputToH1 = w1;
+        this.biasH1 = b1;
+        this.wH1ToH2 = w2;
+        this.biasH2 = b2;
+        this.wH2ToOutput = w3;
+        this.biasOutput = b3;
+    }
+
+    private static void writeMatrix(DataOutputStream out, double[][] m) throws IOException {
+        for (double[] row : m) writeVector(out, row);
+    }
+
+    private static void writeVector(DataOutputStream out, double[] v) throws IOException {
+        for (double d : v) out.writeDouble(d);
+    }
+
+    private static double[][] readMatrix(DataInputStream in, int rows, int cols) throws IOException {
+        double[][] m = new double[rows][cols];
+        for (int i = 0; i < rows; i++) {
+            m[i] = readVector(in, cols);
+        }
+        return m;
+    }
+
+    private static double[] readVector(DataInputStream in, int len) throws IOException {
+        double[] v = new double[len];
+        for (int i = 0; i < len; i++) {
+            v[i] = in.readDouble();
+        }
+        return v;
     }
 
     private static class ForwardCache {
