@@ -4,34 +4,24 @@ import java.util.Arrays;
 import java.util.Random;
 
 public class NeuralNetwork {
-    private final int inputSize;
-    private final int hidden1Size;
-    private final int hidden2Size;
-    private final int outputSize;
-
-    private final double[][] w1;
-    private final double[] b1;
-    private final double[][] w2;
-    private final double[] b2;
-    private final double[][] w3;
-    private final double[] b3;
+    private final double[][] wInputToH1;
+    private final double[] biasH1;
+    private final double[][] wH1ToH2;
+    private final double[] biasH2;
+    private final double[][] wH2ToOutput;
+    private final double[] biasOutput;
 
     public NeuralNetwork(int inputSize, int hidden1Size, int hidden2Size, int outputSize, long seed) {
-        this.inputSize = inputSize;
-        this.hidden1Size = hidden1Size;
-        this.hidden2Size = hidden2Size;
-        this.outputSize = outputSize;
-
         Random rnd = new Random(seed);
 
-        this.w1 = initWeights(hidden1Size, inputSize, rnd, Math.sqrt(2.0 / inputSize));
-        this.b1 = new double[hidden1Size];
+        this.wInputToH1 = initWeights(hidden1Size, inputSize, rnd, Math.sqrt(2.0 / inputSize));
+        this.biasH1 = new double[hidden1Size];
 
-        this.w2 = initWeights(hidden2Size, hidden1Size, rnd, Math.sqrt(2.0 / hidden1Size));
-        this.b2 = new double[hidden2Size];
+        this.wH1ToH2 = initWeights(hidden2Size, hidden1Size, rnd, Math.sqrt(2.0 / hidden1Size));
+        this.biasH2 = new double[hidden2Size];
 
-        this.w3 = initWeights(outputSize, hidden2Size, rnd, Math.sqrt(1.0 / hidden2Size));
-        this.b3 = new double[outputSize];
+        this.wH2ToOutput = initWeights(outputSize, hidden2Size, rnd, Math.sqrt(1.0 / hidden2Size));
+        this.biasOutput = new double[outputSize];
     }
 
     private double[][] initWeights(int out, int in, Random rnd, double scale) {
@@ -63,42 +53,42 @@ public class NeuralNetwork {
 
         double loss = -Math.log(Math.max(c.probs[y], 1e-12));
 
-        double[] dz3 = Arrays.copyOf(c.probs, c.probs.length);
-        dz3[y] -= 1.0;
+        double[] outputGrad = Arrays.copyOf(c.probs, c.probs.length);
+        outputGrad[y] -= 1.0;
 
-        double[][] dw3 = outer(dz3, c.a2);
-        double[] db3Grad = Arrays.copyOf(dz3, dz3.length);
+        double[][] gradWOut = outer(outputGrad, c.actH2);
+        double[] gradBOut = Arrays.copyOf(outputGrad, outputGrad.length);
 
-        double[] da2 = matTVec(w3, dz3);
-        double[] dz2 = hadamard(da2, reluDerivative(c.z2));
+        double[] actH2Grad = matTVec(wH2ToOutput, outputGrad);
+        double[] h2Grad = hadamard(actH2Grad, reluDerivative(c.preActH2));
 
-        double[][] dw2 = outer(dz2, c.a1);
-        double[] db2Grad = Arrays.copyOf(dz2, dz2.length);
+        double[][] gradWH2 = outer(h2Grad, c.actH1);
+        double[] gradBH2 = Arrays.copyOf(h2Grad, h2Grad.length);
 
-        double[] da1 = matTVec(w2, dz2);
-        double[] dz1 = hadamard(da1, reluDerivative(c.z1));
+        double[] actH1Grad = matTVec(wH1ToH2, h2Grad);
+        double[] h1Grad = hadamard(actH1Grad, reluDerivative(c.preActH1));
 
-        double[][] dw1 = outer(dz1, c.x);
-        double[] db1Grad = Arrays.copyOf(dz1, dz1.length);
+        double[][] gradWH1 = outer(h1Grad, c.x);
+        double[] gradBH1 = Arrays.copyOf(h1Grad, h1Grad.length);
 
-        applyGradients(w3, b3, dw3, db3Grad, learningRate);
-        applyGradients(w2, b2, dw2, db2Grad, learningRate);
-        applyGradients(w1, b1, dw1, db1Grad, learningRate);
+        applyGradients(wH2ToOutput, biasOutput, gradWOut, gradBOut, learningRate);
+        applyGradients(wH1ToH2, biasH2, gradWH2, gradBH2, learningRate);
+        applyGradients(wInputToH1, biasH1, gradWH1, gradBH1, learningRate);
 
         return loss;
     }
 
     private ForwardCache forward(double[] x) {
-        double[] z1 = add(matVec(w1, x), b1);
-        double[] a1 = relu(z1);
+        double[] preActH1 = add(matVec(wInputToH1, x), biasH1);
+        double[] actH1 = relu(preActH1);
 
-        double[] z2 = add(matVec(w2, a1), b2);
-        double[] a2 = relu(z2);
+        double[] preActH2 = add(matVec(wH1ToH2, actH1), biasH2);
+        double[] actH2 = relu(preActH2);
 
-        double[] z3 = add(matVec(w3, a2), b3);
-        double[] probs = softmax(z3);
+        double[] preActOut = add(matVec(wH2ToOutput, actH2), biasOutput);
+        double[] probs = softmax(preActOut);
 
-        return new ForwardCache(x, z1, a1, z2, a2, z3, probs);
+        return new ForwardCache(x, preActH1, actH1, preActH2, actH2, preActOut, probs);
     }
 
     private void applyGradients(double[][] w, double[] b, double[][] dw, double[] db, double lr) {
@@ -185,20 +175,22 @@ public class NeuralNetwork {
 
     private static class ForwardCache {
         final double[] x;
-        final double[] z1;
-        final double[] a1;
-        final double[] z2;
-        final double[] a2;
-        final double[] z3;
+        final double[] preActH1;
+        final double[] actH1;
+        final double[] preActH2;
+        final double[] actH2;
+        final double[] preActOut;
         final double[] probs;
 
-        ForwardCache(double[] x, double[] z1, double[] a1, double[] z2, double[] a2, double[] z3, double[] probs) {
+        ForwardCache(double[] x, double[] preActH1, double[] actH1,
+                     double[] preActH2, double[] actH2,
+                     double[] preActOut, double[] probs) {
             this.x = x;
-            this.z1 = z1;
-            this.a1 = a1;
-            this.z2 = z2;
-            this.a2 = a2;
-            this.z3 = z3;
+            this.preActH1 = preActH1;
+            this.actH1 = actH1;
+            this.preActH2 = preActH2;
+            this.actH2 = actH2;
+            this.preActOut = preActOut;
             this.probs = probs;
         }
     }
