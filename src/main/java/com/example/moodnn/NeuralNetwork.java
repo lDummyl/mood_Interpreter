@@ -2,6 +2,7 @@ package com.example.moodnn;
 
 import java.util.Arrays;
 import java.util.Random;
+import java.util.stream.IntStream;
 
 public class NeuralNetwork {
     private final double[][] wInputToH1;
@@ -92,24 +93,24 @@ public class NeuralNetwork {
     }
 
     private void applyGradients(double[][] w, double[] b, double[][] dw, double[] db, double lr) {
-        for (int i = 0; i < w.length; i++) {
+        IntStream.range(0, w.length).parallel().forEach(i -> {
             for (int j = 0; j < w[i].length; j++) {
                 w[i][j] -= lr * dw[i][j];
             }
             b[i] -= lr * db[i];
-        }
+        });
     }
 
     private double[] matVec(double[][] w, double[] x) {
-        double[] out = new double[w.length];
-        for (int i = 0; i < w.length; i++) {
-            double sum = 0.0;
-            for (int j = 0; j < x.length; j++) {
-                sum += w[i][j] * x[j];
-            }
-            out[i] = sum;
-        }
-        return out;
+        return IntStream.range(0, w.length).parallel()
+                .mapToDouble(i -> {
+                    double sum = 0.0;
+                    for (int j = 0; j < x.length; j++) {
+                        sum += w[i][j] * x[j];
+                    }
+                    return sum;
+                })
+                .toArray();
     }
 
     private double[] matTVec(double[][] w, double[] x) {
@@ -123,13 +124,15 @@ public class NeuralNetwork {
     }
 
     private double[][] outer(double[] a, double[] b) {
-        double[][] out = new double[a.length][b.length];
-        for (int i = 0; i < a.length; i++) {
-            for (int j = 0; j < b.length; j++) {
-                out[i][j] = a[i] * b[j];
-            }
-        }
-        return out;
+        return IntStream.range(0, a.length).parallel()
+                .mapToObj(i -> {
+                    double[] row = new double[b.length];
+                    for (int j = 0; j < b.length; j++) {
+                        row[j] = a[i] * b[j];
+                    }
+                    return row;
+                })
+                .toArray(double[][]::new);
     }
 
     private double[] add(double[] a, double[] b) {

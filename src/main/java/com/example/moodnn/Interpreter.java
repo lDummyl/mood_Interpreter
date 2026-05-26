@@ -13,7 +13,7 @@ public class Interpreter {
     private final int hidden2Size;
     private final int epochs;
     private final long seed;
-
+    private final Random random;
     private TfidfVectorizer vectorizer;
     private NeuralNetwork network;
     private ModelBundle model;
@@ -30,24 +30,37 @@ public class Interpreter {
         this.hidden2Size = hidden2Size;
         this.epochs = epochs;
         this.seed = seed;
+        this.random = new Random(seed);
     }
 
     public void train(Path dataPath) throws IOException {
+        List<TrainingSample> samples = loadSamples(dataPath);
+        buildVectorizer(samples);
+        buildLabels(samples);
+        createNetwork();
+        runTraining(samples);
+        this.model = new ModelBundle(vectorizer, network, labelToIndex, indexToLabel);
+    }
+
+    private List<TrainingSample> loadSamples(Path dataPath) throws IOException {
         CsvDatasetLoader loader = new CsvDatasetLoader();
-        List<TrainingSample> samples = loader.load(dataPath);
+        List<TrainingSample> samples = new ArrayList<>(loader.load(dataPath));
         if (samples.isEmpty()) {
             throw new IllegalStateException("Dataset is empty");
         }
-
         Path feedbackPath = Path.of("mood_feedback.csv");
-        boolean hasFeedback = Files.exists(feedbackPath);
-        if (hasFeedback) {
+        if (Files.exists(feedbackPath)) {
             samples.addAll(loader.load(feedbackPath));
         }
+        return samples;
+    }
 
+    private void buildVectorizer(List<TrainingSample> samples) {
         this.vectorizer = new TfidfVectorizer(vocabSize);
         vectorizer.fit(samples.stream().map(TrainingSample::text).toList());
+    }
 
+    private void buildLabels(List<TrainingSample> samples) {
         this.labelToIndex = new LinkedHashMap<>();
         this.indexToLabel = new ArrayList<>();
         for (TrainingSample s : samples) {
@@ -56,15 +69,18 @@ public class Interpreter {
                 indexToLabel.add(s.label());
             }
         }
+    }
 
+    private void createNetwork() {
         this.network = new NeuralNetwork(vectorizer.size(), hidden1Size, hidden2Size,
                 indexToLabel.size(), seed);
+    }
 
+    private void runTraining(List<TrainingSample> samples) {
         List<TrainingSample> shuffled = new ArrayList<>(samples);
-        Random rnd = new Random(seed);
 
         for (int epoch = 1; epoch <= epochs; epoch++) {
-            Collections.shuffle(shuffled, rnd);
+            Collections.shuffle(shuffled, random);
 
             double totalLoss = 0.0;
             int correct = 0;
@@ -87,8 +103,6 @@ public class Interpreter {
                     "epoch=%d loss=%.4f acc=%.4f%n",
                     epoch, avgLoss, acc);
         }
-
-        this.model = new ModelBundle(vectorizer, network, labelToIndex, indexToLabel);
     }
 
     public void start(boolean trainOnTheFly) throws IOException {
@@ -141,34 +155,47 @@ public class Interpreter {
             System.out.println("  Записано как: " + predicted);
             return predicted;
         }
+        return pickLabel(scanner, predicted);
+    }
 
+    private String pickLabel(Scanner scanner, String fallback) {
+        printOptions();
+        String choice = scanner.nextLine().trim();
+        int num = toInt(choice);
+
+        if (num >= 1 && num <= indexToLabel.size()) {
+            return indexToLabel.get(num - 1);
+        }
+        return readCustomLabel(scanner, fallback);
+    }
+
+    private void printOptions() {
         System.out.println("  Варианты:");
         for (int i = 0; i < indexToLabel.size(); i++) {
             System.out.printf("    %d: %s%n", i + 1, indexToLabel.get(i));
         }
         System.out.println("    0: свой вариант");
         System.out.print("  Выберите номер или введите своё: ");
+    }
 
-        String choice = scanner.nextLine().trim();
-        int num;
-        try {
-            num = Integer.parseInt(choice);
-        } catch (NumberFormatException e) {
-            num = -1;
-        }
-
-        if (num >= 1 && num <= indexToLabel.size()) {
-            return indexToLabel.get(num - 1);
-        }
+    private String readCustomLabel(Scanner scanner, String fallback) {
         System.out.print("  Введите своё настроение: ");
         String custom = scanner.nextLine().trim().toLowerCase();
         if (custom.isBlank()) {
-            return predicted;
+            return fallback;
         }
         if (!labelToIndex.containsKey(custom)) {
             System.out.println("  Добавлено новое настроение: " + custom
                     + " (будет учтено при перезапуске)");
         }
         return custom;
+    }
+
+    private static int toInt(String s) {
+        try {
+            return Integer.parseInt(s);
+        } catch (NumberFormatException e) {
+            return -1;
+        }
     }
 }
